@@ -1,49 +1,40 @@
 import requests
 from bs4 import BeautifulSoup
 import time
+from database import get_connection
 
-def fetch_page(url):
-    print(f">>> [День 2] Попытка обхода защиты для: {url}")
-    
-    # Имитируем реальный браузер
-    headers = {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-        'Accept-Language': 'en-US,en;q=0.5',
-    }
+HEADERS = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+}
 
+def save_to_db(name, desc):
+    conn = get_connection()
+    cur = conn.cursor()
+    # ОШИБКА ТУТ: Мы пытаемся писать в таблицу, которой может не быть, 
+    # или используем неправильное количество колонок
     try:
-        response = requests.get(url, headers=headers, timeout=10)
-        
-        if response.status_code == 200:
-            print(">>> УСПЕХ! Сайт принял нас за человека.")
-            return response.text
-        else:
-            print(f">>> ОШИБКА: Сервер всё еще сопротивляется (Код {response.status_code})")
-            return None
+        cur.execute(
+            "INSERT INTO products (name, description) VALUES (%s, %s)",
+            (name, desc)
+        )
+        conn.commit()
     except Exception as e:
-        print(f">>> КРИТИЧЕСКАЯ ОШИБКА: {e}")
-        return None
+        print(f"\n>>> [ОШИБКА БАЗЫ]: {e}")
+        conn.rollback()
+    finally:
+        cur.close()
+        conn.close()
 
-def parse_names(html):
-    if not html:
-        return
+def main():
+    url = "https://www.vendr.com/categories/devops"
+    print(f">>> Проверка связи с сайтом...")
+    res = requests.get(url, headers=HEADERS)
+    soup = BeautifulSoup(res.text, 'html.parser')
     
-    soup = BeautifulSoup(html, 'html.parser')
-    # Пробуем найти заголовки продуктов (это черновик, селекторы могут не сработать с первого раза)
-    # На Vendr обычно продукты лежат в тегах h3 или ссылках
-    products = soup.find_all(['h3', 'h2'], limit=5)
-    
-    if not products:
-        print(">>> Данные не найдены. Возможно, изменились селекторы.")
-        return
-
-    print("\n--- Найденные продукты (тестовый список): ---")
-    for i, prod in enumerate(products, 1):
-        name = prod.get_text(strip=True)
-        print(f"{i}. {name}")
+    # Берем первый попавшийся заголовок для теста
+    test_name = soup.find('h1').get_text(strip=True) if soup.find('h1') else "Test Name"
+    print(f">>> Пробуем сохранить: {test_name}")
+    save_to_db(test_name, "Test description")
 
 if __name__ == "__main__":
-    test_url = "https://www.vendr.com/categories/devops"
-    html_content = fetch_page(test_url)
-    parse_names(html_content)
+    main()
